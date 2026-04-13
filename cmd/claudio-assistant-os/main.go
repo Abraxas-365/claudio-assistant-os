@@ -73,12 +73,12 @@ const instructions = `Use this plugin to manage your macOS personal productivity
                                      Requires OPENAI_API_KEY environment variable
 
 ## Transcribe workflow
-  # Basic meeting transcript
-  claudio-assistant-os transcribe file meeting.mp4
-  # With speaker identification
-  claudio-assistant-os transcribe file meeting.mp4 --diarize
+  # Basic meeting transcript (Spanish)
+  claudio-assistant-os transcribe file meeting.mp4 --lang es
+  # With speaker identification (Spanish)
+  claudio-assistant-os transcribe file meeting.mp4 --lang es --diarize
   # With context for better accuracy on domain terms
-  claudio-assistant-os transcribe file standup.m4a --prompt "Métrica, Delfosti, InEdge sprint review"
+  claudio-assistant-os transcribe file standup.m4a --lang es --prompt "Métrica, Delfosti, InEdge sprint review"
   # SRT subtitles from a video
   claudio-assistant-os transcribe file video.mp4 --format srt
   # Word-level timestamps (whisper-1 only)
