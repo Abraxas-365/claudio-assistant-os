@@ -411,7 +411,7 @@ func dispatchTranscribe(subcmd string, args []string) {
 		filePath := args[0]
 
 		fs := flag.NewFlagSet("transcribe-file", flag.ContinueOnError)
-		model := fs.String("model", "", "Model: gpt-4o-transcribe (default), gpt-4o-mini-transcribe, gpt-4o-transcribe-diarize, whisper-1")
+		model := fs.String("model", "", "Model: gpt-4o-transcribe-diarize (default), gpt-4o-transcribe, gpt-4o-mini-transcribe, whisper-1")
 		lang := fs.String("lang", "", "Language code (e.g. en, es). Omit for auto-detect")
 		prompt := fs.String("prompt", "", "Context hint to improve accuracy (names, terms, acronyms)")
 		format := fs.String("format", "", "Output format: text (default), json, srt, vtt, verbose")

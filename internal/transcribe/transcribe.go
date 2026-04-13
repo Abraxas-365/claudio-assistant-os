@@ -15,7 +15,7 @@ const (
 	maxFileSize = 25 * 1024 * 1024 // 25 MB — OpenAI hard limit
 	apiURL      = "https://api.openai.com/v1/audio/transcriptions"
 
-	ModelDefault  = "gpt-4o-transcribe"
+	ModelDefault  = "gpt-4o-transcribe-diarize"
 	ModelMini     = "gpt-4o-mini-transcribe"
 	ModelDiarize  = "gpt-4o-transcribe-diarize"
 	ModelWhisper  = "whisper-1"
