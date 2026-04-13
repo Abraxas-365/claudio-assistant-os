@@ -40,8 +40,8 @@ const instructions = `Use this plugin to manage your macOS personal productivity
                                      List inbox messages
   mail read <index>                  Read message at index (from last ls)
   mail search <query>                Search all mail
-  mail send --to <email> --subject <subject> [--body <body>]
-                                     Send an email
+  mail send --to <email> --subject <subject> [--body <body>] [--from <email>]
+                                     Send an email (--from overrides default account)
 
   cal calendars                      List all calendars
   cal ls [--today|--week] [--cal <name>]
@@ -77,8 +77,6 @@ const instructions = `Use this plugin to manage your macOS personal productivity
   claudio-assistant-os transcribe file meeting.mp4 --lang es
   # With speaker identification (Spanish)
   claudio-assistant-os transcribe file meeting.mp4 --lang es --diarize
-  # With context for better accuracy on domain terms
-  claudio-assistant-os transcribe file standup.m4a --lang es --prompt "Métrica, Delfosti, InEdge sprint review"
   # SRT subtitles from a video
   claudio-assistant-os transcribe file video.mp4 --format srt
   # Word-level timestamps (whisper-1 only)
@@ -474,7 +472,7 @@ func printSchema() {
 					"  mail ls        — list inbox; args: [--unread] [--account name] [--limit N]",
 					"  mail read      — read message; args: <index>",
 					"  mail search    — search mail; args: <query>",
-					"  mail send      — send email; args: --to <email> --subject <subject> [--body <text>]",
+					"  mail send      — send email; args: --to <email> --subject <subject> [--body <text>] [--from <email>]",
 					"  cal calendars  — list calendars",
 					"  cal ls         — list events; args: [--today|--week] [--cal name]",
 					"  cal next       — next upcoming event",
@@ -499,7 +497,7 @@ func printSchema() {
 					"  mail ls         → [--unread] [--account name] [--limit N]  e.g. \"--unread --limit 5\"",
 					"  mail read       → <index>  e.g. \"3\"",
 					"  mail search     → <query>  e.g. \"invoice\"",
-					"  mail send       → --to <email> --subject <subject> [--body <text>]  e.g. \"--to bob@example.com --subject 'Hello' --body 'Hi Bob'\"",
+					"  mail send       → --to <email> --subject <subject> [--body <text>] [--from <email>]  e.g. \"--to bob@example.com --subject 'Hello' --body 'Hi Bob' --from me@work.com\"",
 					"  cal calendars   → (empty)",
 					"  cal ls          → [--today|--week] [--cal name]  e.g. \"--week --cal Work\"",
 					"  cal next        → (empty)",
