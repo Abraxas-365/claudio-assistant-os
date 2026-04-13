@@ -147,6 +147,27 @@ end tell`, index)
 	return out, nil
 }
 
+// Send sends an email via Apple Mail.
+// If from is non-empty, it sets the sender property (overrides default account).
+func Send(to, subject, body, from string) error {
+	var senderProp string
+	if from != "" {
+		senderProp = fmt.Sprintf(", sender:%q", from)
+	}
+	script := fmt.Sprintf(`tell application "Mail"
+	set newMsg to make new outgoing message with properties {subject:%q, content:%q, visible:false%s}
+	tell newMsg
+		make new to recipient with properties {address:%q}
+		send
+	end tell
+end tell`, subject, body, senderProp, to)
+	_, err := osascript(script)
+	if err != nil {
+		return fmt.Errorf("sending mail: %w", err)
+	}
+	return nil
+}
+
 func osascript(script string) (string, error) {
 	cmd := exec.Command("osascript", "-e", script)
 	out, err := cmd.CombinedOutput()

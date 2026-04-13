@@ -12,19 +12,21 @@ import (
 	"github.com/Abraxas-365/claudio-assistant-os/internal/mail"
 	"github.com/Abraxas-365/claudio-assistant-os/internal/notes"
 	"github.com/Abraxas-365/claudio-assistant-os/internal/reminders"
+	"github.com/Abraxas-365/claudio-assistant-os/internal/transcribe"
 )
 
 var Version = "dev"
 
-const description = `macOS personal assistant plugin for Claudio. Manage Apple Reminders, Mail, Calendar, and Obsidian vault notes via osascript and file I/O.`
+const description = `macOS personal assistant plugin for Claudio. Manage Apple Reminders, Mail, Calendar, Obsidian vault notes, and audio/video transcription via OpenAI.`
 
 const instructions = `Use this plugin to manage your macOS personal productivity apps.
 
 ## Domains
-- rem   — Apple Reminders (lists, add, complete)
-- mail  — Apple Mail (inbox, read, search)
-- cal   — Apple Calendar (events, add)
-- note  — Obsidian vault notes (daily notes, create, search)
+- rem         — Apple Reminders (lists, add, complete)
+- mail        — Apple Mail (inbox, read, search)
+- cal         — Apple Calendar (events, add)
+- note        — Obsidian vault notes (daily notes, create, search)
+- transcribe  — Audio/video transcription via OpenAI (requires OPENAI_API_KEY)
 
 ## Commands
   rem lists                          List all reminder lists
@@ -38,6 +40,8 @@ const instructions = `Use this plugin to manage your macOS personal productivity
                                      List inbox messages
   mail read <index>                  Read message at index (from last ls)
   mail search <query>                Search all mail
+  mail send --to <email> --subject <subject> [--body <body>]
+                                     Send an email
 
   cal calendars                      List all calendars
   cal ls [--today|--week] [--cal <name>]
@@ -59,7 +63,26 @@ const instructions = `Use this plugin to manage your macOS personal productivity
   claudio-assistant-os cal ls --week
   claudio-assistant-os note today
   claudio-assistant-os note find "meeting notes"
-  claudio-assistant-os mail ls --unread --limit 5`
+  claudio-assistant-os mail ls --unread --limit 5
+
+  transcribe file <path> [--model gpt-4o-transcribe] [--lang en] [--prompt "context"] [--format text|json|srt|vtt|verbose] [--diarize]
+                                     Transcribe audio or video file to text
+                                     Supported: mp3, mp4, m4a, wav, webm, mpeg, mpga (max 25 MB)
+                                     --diarize uses gpt-4o-transcribe-diarize for speaker labels
+                                     --format verbose returns timestamps per word/segment
+                                     Requires OPENAI_API_KEY environment variable
+
+## Transcribe workflow
+  # Basic meeting transcript
+  claudio-assistant-os transcribe file meeting.mp4
+  # With speaker identification
+  claudio-assistant-os transcribe file meeting.mp4 --diarize
+  # With context for better accuracy on domain terms
+  claudio-assistant-os transcribe file standup.m4a --prompt "Métrica, Delfosti, InEdge sprint review"
+  # SRT subtitles from a video
+  claudio-assistant-os transcribe file video.mp4 --format srt
+  # Word-level timestamps (whisper-1 only)
+  claudio-assistant-os transcribe file audio.mp3 --model whisper-1 --format verbose`
 
 const hooksSnippet = `{"hooks": {}}`
 
@@ -112,8 +135,10 @@ func main() {
 		dispatchCalendar(subcmd, args)
 	case "note":
 		dispatchNotes(subcmd, args)
+	case "transcribe":
+		dispatchTranscribe(subcmd, args)
 	default:
-		fmt.Fprintf(os.Stderr, "Error: unknown domain %q. Valid: rem, mail, cal, note\n", domain)
+		fmt.Fprintf(os.Stderr, "Error: unknown domain %q. Valid: rem, mail, cal, note, transcribe\n", domain)
 		os.Exit(1)
 	}
 }
@@ -190,17 +215,20 @@ func dispatchMail(subcmd string, args []string) {
 
 	case "read":
 		if len(args) < 1 {
-			fmt.Fprintf(os.Stderr, "Usage: mail read <index>\n")
-			os.Exit(1)
+			// no index → list all inbox
+			out, err := mail.ListMessages(false, "", 20)
+			exitOnErr(err)
+			fmt.Print(out)
+		} else {
+			idx, err := strconv.Atoi(args[0])
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error: index must be a number, got %q\n", args[0])
+				os.Exit(1)
+			}
+			out, err := mail.ReadMessageByIndex(idx)
+			exitOnErr(err)
+			fmt.Println(out)
 		}
-		idx, err := strconv.Atoi(args[0])
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: index must be a number, got %q\n", args[0])
-			os.Exit(1)
-		}
-		out, err := mail.ReadMessage(idx)
-		exitOnErr(err)
-		fmt.Println(out)
 
 	case "search":
 		if len(args) < 1 {
@@ -212,8 +240,23 @@ func dispatchMail(subcmd string, args []string) {
 		exitOnErr(err)
 		fmt.Print(out)
 
+	case "send":
+		fs := flag.NewFlagSet("mail-send", flag.ContinueOnError)
+		to := fs.String("to", "", "Recipient email address [required]")
+		subject := fs.String("subject", "", "Email subject [required]")
+		body := fs.String("body", "", "Email body")
+		from := fs.String("from", "", "Sender email address (overrides default account)")
+		fs.Parse(args)
+		if *to == "" || *subject == "" {
+			fmt.Fprintf(os.Stderr, "Usage: mail send --to <email> --subject <subject> [--body <body>] [--from <email>]\n")
+			os.Exit(1)
+		}
+		err := mail.Send(*to, *subject, *body, *from)
+		exitOnErr(err)
+		fmt.Printf("Sent to %s: %q\n", *to, *subject)
+
 	default:
-		fmt.Fprintf(os.Stderr, "Error: unknown mail command %q. Valid: accounts, ls, read, search\n", subcmd)
+		fmt.Fprintf(os.Stderr, "Error: unknown mail command %q. Valid: accounts, ls, read, search, send\n", subcmd)
 		os.Exit(1)
 	}
 }
@@ -356,6 +399,56 @@ func dispatchNotes(subcmd string, args []string) {
 	}
 }
 
+// --- Transcribe ---
+
+func dispatchTranscribe(subcmd string, args []string) {
+	switch subcmd {
+	case "file":
+		if len(args) < 1 {
+			fmt.Fprintf(os.Stderr, "Usage: transcribe file <path> [--model <model>] [--lang <code>] [--prompt <text>] [--format text|json|srt|vtt|verbose] [--diarize]\n")
+			os.Exit(1)
+		}
+		filePath := args[0]
+
+		fs := flag.NewFlagSet("transcribe-file", flag.ContinueOnError)
+		model := fs.String("model", "", "Model: gpt-4o-transcribe (default), gpt-4o-mini-transcribe, gpt-4o-transcribe-diarize, whisper-1")
+		lang := fs.String("lang", "", "Language code (e.g. en, es). Omit for auto-detect")
+		prompt := fs.String("prompt", "", "Context hint to improve accuracy (names, terms, acronyms)")
+		format := fs.String("format", "", "Output format: text (default), json, srt, vtt, verbose")
+		diarize := fs.Bool("diarize", false, "Enable speaker diarization (uses gpt-4o-transcribe-diarize)")
+		fs.Parse(args[1:])
+
+		opts := transcribe.Options{
+			Model:    *model,
+			Language: *lang,
+			Prompt:   *prompt,
+		}
+
+		// --diarize overrides model
+		if *diarize {
+			opts.Model = transcribe.ModelDiarize
+		}
+
+		// normalise --format verbose → verbose_json
+		switch *format {
+		case "verbose":
+			opts.Format = "verbose_json"
+		case "":
+			// leave empty; transcribe.File will default based on model
+		default:
+			opts.Format = *format
+		}
+
+		out, err := transcribe.File(filePath, opts)
+		exitOnErr(err)
+		fmt.Print(out)
+
+	default:
+		fmt.Fprintf(os.Stderr, "Error: unknown transcribe command %q. Valid: file\n", subcmd)
+		os.Exit(1)
+	}
+}
+
 // --- Schema ---
 
 func printSchema() {
@@ -366,9 +459,10 @@ func printSchema() {
 				"type": "string",
 				"enum": []string{
 					"rem lists", "rem ls", "rem add", "rem done",
-					"mail accounts", "mail ls", "mail read", "mail search",
+					"mail accounts", "mail ls", "mail read", "mail search", "mail send",
 					"cal calendars", "cal ls", "cal next", "cal add",
 					"note today", "note new", "note ls", "note find", "note open",
+					"transcribe file",
 				},
 				"description": strings.Join([]string{
 					"Domain + subcommand to run:",
@@ -380,15 +474,17 @@ func printSchema() {
 					"  mail ls        — list inbox; args: [--unread] [--account name] [--limit N]",
 					"  mail read      — read message; args: <index>",
 					"  mail search    — search mail; args: <query>",
+					"  mail send      — send email; args: --to <email> --subject <subject> [--body <text>]",
 					"  cal calendars  — list calendars",
 					"  cal ls         — list events; args: [--today|--week] [--cal name]",
 					"  cal next       — next upcoming event",
 					"  cal add        — add event; args: <title> --date YYYY-MM-DD --time HH:MM [--duration 60] [--cal name]",
-					"  note today     — today's daily note (creates if missing)",
-					"  note new       — create note; args: <title> [--area|--inbox|--project|--notes] [--tags t1,t2]",
-					"  note ls        — list notes; args: [subdir]",
-					"  note find      — search vault; args: <query>",
-					"  note open      — open in Obsidian; args: <title>",
+					"  note today      — today's daily note (creates if missing)",
+					"  note new        — create note; args: <title> [--area|--inbox|--project|--notes] [--tags t1,t2]",
+					"  note ls         — list notes; args: [subdir]",
+					"  note find       — search vault; args: <query>",
+					"  note open       — open in Obsidian; args: <title>",
+					"  transcribe file — transcribe audio/video; args: <path> [--model] [--lang] [--prompt] [--format text|json|srt|vtt|verbose] [--diarize]",
 				}, "\n"),
 			},
 			"args": map[string]interface{}{
@@ -403,15 +499,17 @@ func printSchema() {
 					"  mail ls         → [--unread] [--account name] [--limit N]  e.g. \"--unread --limit 5\"",
 					"  mail read       → <index>  e.g. \"3\"",
 					"  mail search     → <query>  e.g. \"invoice\"",
+					"  mail send       → --to <email> --subject <subject> [--body <text>]  e.g. \"--to bob@example.com --subject 'Hello' --body 'Hi Bob'\"",
 					"  cal calendars   → (empty)",
 					"  cal ls          → [--today|--week] [--cal name]  e.g. \"--week --cal Work\"",
 					"  cal next        → (empty)",
 					"  cal add         → <title> --date YYYY-MM-DD --time HH:MM [--duration 60] [--cal name]",
-					"  note today      → (empty)",
-					"  note new        → <title> [--area|--inbox|--project|--notes] [--tags t1,t2]",
-					"  note ls         → [subdir]  e.g. \"projects\"",
-					"  note find       → <query>  e.g. \"meeting\"",
-					"  note open       → <title>  e.g. \"project-plan\"",
+					"  note today        → (empty)",
+					"  note new          → <title> [--area|--inbox|--project|--notes] [--tags t1,t2]",
+					"  note ls           → [subdir]  e.g. \"projects\"",
+					"  note find         → <query>  e.g. \"meeting\"",
+					"  note open         → <title>  e.g. \"project-plan\"",
+					"  transcribe file   → <path> [--model gpt-4o-transcribe|gpt-4o-mini-transcribe|whisper-1] [--lang en] [--prompt \"context\"] [--format text|json|srt|vtt|verbose] [--diarize]",
 				}, "\n"),
 			},
 		},
