@@ -57,6 +57,11 @@ const instructions = `Use this plugin to manage your macOS personal productivity
   note find <query>                  Search across entire vault
   note open <title>                  Open note in Obsidian
 
+## IMPORTANT: Quoting rules
+Arguments with spaces MUST be quoted. The args field is parsed shell-style.
+  CORRECT:   "Buy milk" Personal
+  WRONG:     Buy milk Personal   ← splits into 3 args, breaks title and list
+
 ## Examples
   claudio-assistant-os rem ls
   claudio-assistant-os rem add "Buy groceries" Personal --date 2025-01-15
@@ -488,26 +493,35 @@ func printSchema() {
 			"args": map[string]interface{}{
 				"type": "string",
 				"description": strings.Join([]string{
-					"Arguments for the chosen command:",
+					"Arguments for the chosen command as a single shell-style string.",
+					"CRITICAL: Any argument that contains spaces MUST be wrapped in double quotes.",
+					"  CORRECT:   \"Buy milk\" Personal",
+					"  WRONG:     Buy milk Personal   ← breaks into 3 separate args",
+					"",
 					"  rem lists       → (empty)",
-					"  rem ls          → [list_name]  e.g. \"Personal\"",
-					"  rem add         → <title> <list> [--date YYYY-MM-DD] [--time HH:MM]  e.g. \"Buy milk\" Personal --date 2025-01-15",
-					"  rem done        → <title> <list>  e.g. \"Buy milk\" Personal",
+					"  rem ls          → [\"list name\"]  e.g. \"Personal\" or \"Shopping List\"",
+					"  rem add         → \"<title>\" \"<list>\" [--date YYYY-MM-DD] [--time HH:MM]",
+					"                    e.g. \"Buy milk\" \"Personal\" --date 2025-01-15 --time 09:00",
+					"  rem done        → \"<title>\" \"<list>\"  e.g. \"Buy milk\" \"Personal\"",
 					"  mail accounts   → (empty)",
-					"  mail ls         → [--unread] [--account name] [--limit N]  e.g. \"--unread --limit 5\"",
-					"  mail read       → <index>  e.g. \"3\"",
-					"  mail search     → <query>  e.g. \"invoice\"",
-					"  mail send       → --to <email> --subject <subject> [--body <text>] [--from <email>]  e.g. \"--to bob@example.com --subject 'Hello' --body 'Hi Bob' --from me@work.com\"",
+					"  mail ls         → [--unread] [--account \"name\"] [--limit N]  e.g. --unread --limit 5",
+					"  mail read       → <index>  e.g. 3",
+					"  mail search     → \"<query>\"  e.g. \"invoice from client\"",
+					"  mail send       → --to <email> --subject \"<subject>\" [--body \"<text>\"] [--from <email>]",
+					"                    e.g. --to bob@example.com --subject \"Hello there\" --body \"Hi Bob\"",
 					"  cal calendars   → (empty)",
-					"  cal ls          → [--today|--week] [--cal name]  e.g. \"--week --cal Work\"",
+					"  cal ls          → [--today|--week] [--cal \"name\"]  e.g. --week --cal \"Work Calendar\"",
 					"  cal next        → (empty)",
-					"  cal add         → <title> --date YYYY-MM-DD --time HH:MM [--duration 60] [--cal name]",
-					"  note today        → (empty)",
-					"  note new          → <title> [--area|--inbox|--project|--notes] [--tags t1,t2]",
-					"  note ls           → [subdir]  e.g. \"projects\"",
-					"  note find         → <query>  e.g. \"meeting\"",
-					"  note open         → <title>  e.g. \"project-plan\"",
-					"  transcribe file   → <path> [--model gpt-4o-transcribe|gpt-4o-mini-transcribe|whisper-1] [--lang en] [--prompt \"context\"] [--format text|json|srt|vtt|verbose] [--diarize]",
+					"  cal add         → \"<title>\" --date YYYY-MM-DD --time HH:MM [--duration 60] [--cal \"name\"]",
+					"                    e.g. \"Team standup\" --date 2025-01-15 --time 09:00 --duration 30",
+					"  note today      → (empty)",
+					"  note new        → \"<title>\" [--area|--inbox|--project|--notes] [--tags t1,t2]",
+					"                    e.g. \"Meeting notes\" --project --tags work,client",
+					"  note ls         → [subdir]  e.g. projects",
+					"  note find       → \"<query>\"  e.g. \"meeting notes\"",
+					"  note open       → \"<title>\"  e.g. \"project-plan\"",
+					"  transcribe file → <path> [--model gpt-4o-transcribe|gpt-4o-mini-transcribe|whisper-1]",
+					"                    [--lang en] [--prompt \"context\"] [--format text|json|srt|vtt|verbose] [--diarize]",
 				}, "\n"),
 			},
 		},
